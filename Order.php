@@ -74,11 +74,12 @@ if (isset($_POST['addproduct'])) {
             }
         }
 
-        $product_code = mysqli_real_escape_string($connection, $_POST['product_code'] ?? '');
-        $quantity     = max(1, (int)($_POST['quantity'] ?? 1));
-        $note         = mysqli_real_escape_string($connection, $_POST['note'] ?? '');
+        $product_input = trim($_POST['product_code'] ?? '');
+        $product_code  = mysqli_real_escape_string($connection, $product_input);
+        $quantity      = max(1, (int)($_POST['quantity'] ?? 1));
+        $note          = mysqli_real_escape_string($connection, $_POST['note'] ?? '');
 
-        $p = mysqli_query($connection, "SELECT Product_ID, Item_Price FROM product WHERE Product_Code='$product_code' LIMIT 1");
+        $p = mysqli_query($connection, "SELECT Product_ID, Item_Price FROM product WHERE Product_Code='$product_code' OR Product_Name='$product_code' LIMIT 1");
         if ($prod = mysqli_fetch_assoc($p)) {
             $pid = (int)$prod['Product_ID'];
             $price = (int)$prod['Item_Price'] + $extra_total;
@@ -95,9 +96,9 @@ if (isset($_POST['addproduct'])) {
                 SET p.Payment_total = x.t
             ");
 
-            $msg = "Added item ($product_code) x $quantity.";
+            $msg = "Added item ($product_input) x $quantity.";
         } else {
-            $msg = "Invalid product code: $product_code";
+            $msg = "No product matches: $product_input";
         }
     }
 }
@@ -121,6 +122,13 @@ if ($order_id) {
         $grand_total += (int)$row['Line_Total'];
     }
 }
+
+// Catalog for the product autocomplete
+$product_options = [];
+$product_q = mysqli_query($connection, "SELECT Product_Code AS code, Product_Name AS name, Item_Price AS price FROM product ORDER BY Product_Name");
+while ($pr = mysqli_fetch_assoc($product_q)) {
+    $product_options[] = $pr;
+}
 ?>
 <script>
 function openExtraModal(){document.getElementById('extraModal').style.display='block';}
@@ -142,8 +150,11 @@ window.addEventListener('keydown',function(event){if(event.key==='Escape')closeE
 <div class="order-layout"><form method="POST" class="panel order-form">
     <div><p class="eyebrow">Add to order</p><h2>New item</h2></div>
     <input type="hidden" name="table_id" value="<?= htmlspecialchars($table_id) ?>">
-    <label>Product Code:</label>
-    <input type="text" name="product_code" required autocomplete="off">
+    <div class="product-combo">
+        <label for="product_code">Product code or name</label>
+        <input type="text" id="product_code" name="product_code" required autocomplete="off" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="productSuggestions">
+        <ul id="productSuggestions" class="suggestions" role="listbox" aria-label="Product suggestions"></ul>
+    </div>
     <label>Qty:</label>
     <input type="number" name="quantity" value="1" min="1">
     <label>Note:</label>
@@ -211,6 +222,86 @@ window.addEventListener('keydown',function(event){if(event.key==='Escape')closeE
     <button class="primary" type="submit" name="btncheckout" <?= empty($items) ? 'disabled' : '' ?>>Check out · <?= number_format((float)$grand_total, 2) ?></button>
 </form>
 </section></div>
+<script>
+(function(){
+    const input = document.getElementById('product_code');
+    const list = document.getElementById('productSuggestions');
+    if (!input || !list) return;
+    const PRODUCTS = <?= json_encode($product_options, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+    let matches = [];
+    let activeIndex = -1;
+
+    function closeList(){
+        list.classList.remove('open');
+        list.innerHTML = '';
+        input.setAttribute('aria-expanded', 'false');
+        activeIndex = -1;
+    }
+    function setActive(index){
+        const options = list.querySelectorAll('[role="option"]');
+        if (!options.length) return;
+        activeIndex = (index + options.length) % options.length;
+        options.forEach(function(option, i){
+            option.classList.toggle('active', i === activeIndex);
+            option.setAttribute('aria-selected', i === activeIndex ? 'true' : 'false');
+        });
+        options[activeIndex].scrollIntoView({block: 'nearest'});
+    }
+    function choose(index){
+        const product = matches[index];
+        if (!product) return;
+        input.value = product.code;
+        closeList();
+    }
+    function render(){
+        const query = input.value.trim().toLowerCase();
+        if (!query) { closeList(); return; }
+        matches = PRODUCTS.map(function(product){
+            const codeAt = product.code.toLowerCase().indexOf(query);
+            const nameAt = product.name.toLowerCase().indexOf(query);
+            if (codeAt === -1 && nameAt === -1) return null;
+            return {product: product, score: Math.min(codeAt === -1 ? 999 : codeAt, nameAt === -1 ? 999 : nameAt)};
+        }).filter(Boolean).sort(function(a, b){ return a.score - b.score; }).slice(0, 8).map(function(entry){ return entry.product; });
+        if (!matches.length) { closeList(); return; }
+        list.innerHTML = '';
+        matches.forEach(function(product, index){
+            const option = document.createElement('li');
+            option.setAttribute('role', 'option');
+            option.setAttribute('aria-selected', 'false');
+            const code = document.createElement('span');
+            code.className = 'suggestion-code';
+            code.textContent = product.code;
+            const name = document.createElement('span');
+            name.className = 'suggestion-name';
+            name.textContent = product.name;
+            const price = document.createElement('span');
+            price.className = 'suggestion-price';
+            price.textContent = Number(product.price).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+            option.append(code, name, price);
+            option.addEventListener('mousedown', function(event){ event.preventDefault(); });
+            option.addEventListener('click', function(){ choose(index); });
+            list.appendChild(option);
+        });
+        activeIndex = -1;
+        list.classList.add('open');
+        input.setAttribute('aria-expanded', 'true');
+    }
+
+    input.addEventListener('input', render);
+    input.addEventListener('focus', function(){ if (input.value.trim()) render(); });
+    input.addEventListener('blur', function(){ setTimeout(closeList, 120); });
+    input.addEventListener('keydown', function(event){
+        if (!list.classList.contains('open')) return;
+        if (event.key === 'ArrowDown') { event.preventDefault(); setActive(activeIndex + 1); }
+        else if (event.key === 'ArrowUp') { event.preventDefault(); setActive(activeIndex - 1); }
+        else if (event.key === 'Enter' && activeIndex >= 0) { event.preventDefault(); choose(activeIndex); }
+        else if (event.key === 'Escape') { closeList(); }
+    });
+    document.addEventListener('click', function(event){
+        if (!event.target.closest('.product-combo')) closeList();
+    });
+})();
+</script>
 
 <?php else: ?>
 <p>No open order yet for this table.</p>

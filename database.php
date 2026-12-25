@@ -10,6 +10,6 @@
 // } catch(PDOException $e) {
 //     die("Database connection failed: " . $e->getMessage());
 // }
-$connection = mysqli_connect('localhost', 'root', 'moekhant21202', 'restaurant_pos');
+$connection = mysqli_connect('localhost', 'root', 'REPLACE_WITH_A_NEW_STRONG_PASSWORD', 'restaurant_pos');
 date_default_timezone_set('Asia/Yangon');
 ?>

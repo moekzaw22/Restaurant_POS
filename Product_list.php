@@ -40,11 +40,12 @@ if (!empty($selected)) $where .= " AND Food_Type='$selected'";
 
 // --- Fetch Products ---
 $per_page = 20;
-$page = max(1, (int)($_GET['page'] ?? 1));
+$page = isset($_GET['page']) ? max(1, (int)$_GET['page']) : (int)($_SESSION['last_page']['products'] ?? 1);
 $count_result = mysqli_query($connection, "SELECT COUNT(*) AS total FROM product WHERE $where");
 $product_count = (int)(mysqli_fetch_assoc($count_result)['total'] ?? 0);
 $total_pages = max(1, (int)ceil($product_count / $per_page));
 $page = min($page, $total_pages);
+$_SESSION['last_page']['products'] = $page;
 $offset = ($page - 1) * $per_page;
 $sql = "SELECT * FROM product WHERE $where ORDER BY Product_Name ASC LIMIT $per_page OFFSET $offset";
 $res_product = mysqli_query($connection, $sql);

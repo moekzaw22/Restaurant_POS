@@ -4,11 +4,12 @@ session_start();
 $date =date("Y-m-d");
 // Fetch today's orders in pages of 20.
 $per_page = 20;
-$page = max(1, (int)($_GET['page'] ?? 1));
+$page = isset($_GET['page']) ? max(1, (int)$_GET['page']) : (int)($_SESSION['last_page']['today_reports'] ?? 1);
 $count_result = mysqli_query($connection, "SELECT COUNT(*) AS total_orders FROM order_r o LEFT JOIN payment p ON p.Order_ID = o.Order_ID WHERE o.Order_Date = '$date'");
 $total_orders = (int)(mysqli_fetch_assoc($count_result)['total_orders'] ?? 0);
 $total_pages = max(1, (int)ceil($total_orders / $per_page));
 $page = min($page, $total_pages);
+$_SESSION['last_page']['today_reports'] = $page;
 $offset = ($page - 1) * $per_page;
 $orders = [];
 $q = mysqli_query($connection, "
